@@ -99,6 +99,17 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
 .promo { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
 .promo button { font-size: 40px; line-height: 1; padding: 6px 14px; font-family: "Apple Symbols","Segoe UI Symbol","DejaVu Sans",serif; }
 .promo button.w { color: #f7f2e5; } .promo button.b { color: #8fa0b2; }
+[hidden] { display: none !important; }
+.netline { background: #12333a; border: 1px solid #1f5b66; border-radius: 8px; padding: 7px 12px; margin-bottom: 8px;
+  font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.netline b { letter-spacing: .12em; }
+.netline .nb { display: flex; gap: 6px; }
+.netline button { padding: 4px 10px; font-size: 12px; }
+.bigcode { font: 700 44px/1.1 ui-monospace, Menlo, monospace; letter-spacing: .2em; text-align: center; color: var(--tide); margin: 10px 0; }
+.card input { background: #0e1319; color: var(--text); border: 1px solid #34424f; border-radius: 8px; padding: 9px 12px;
+  font: 700 18px ui-monospace, Menlo, monospace; letter-spacing: .2em; text-transform: uppercase; width: 8em; }
+.note { min-height: 20px; font-size: 13px; color: var(--mute); }
+.note.err { color: #ff8a7a; }
 </style>
 </head>
 <body>
@@ -113,6 +124,8 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     <div class="chk" id="chk"></div>
   </div>
 
+  <div class="netline" id="netline" hidden></div>
+
   <div class="tidebar">
     <div class="row"><span class="name low" id="tideName">LOW TIDE</span><span class="count" id="tideCount"></span></div>
     <div class="pips" id="pips"><div class="pip"></div><div class="pip"></div><div class="pip"></div><div class="pip"></div></div>
@@ -125,6 +138,7 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     <button id="undo">Undo</button>
     <button id="flip">Flip</button>
     <button id="rules">Rules</button>
+    <button id="online">Online</button>
     <button id="newgame">New game</button>
     <label class="toggle"><input type="checkbox" id="autoflip"> Auto-flip</label>
   </div>
@@ -154,6 +168,23 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
   <div class="btns"><button class="primary" id="rulesClose">Got it</button></div>
 </div></div>
 
+<div class="overlay" id="onlineOv"><div class="card">
+  <h2>Play online</h2>
+  <div id="onMenu">
+    <p>Play a friend on another phone. One of you creates a game, the other joins with the code. The host plays White.</p>
+    <div class="btns"><button class="primary" id="onCreate">Create game</button></div>
+    <p style="margin-top:16px">Or join with a code:</p>
+    <div class="btns"><input id="onCode" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="onJoin">Join</button></div>
+  </div>
+  <div id="onWait" hidden>
+    <p>Share this code with your friend:</p>
+    <div class="bigcode" id="onBig"></div>
+    <div class="btns" style="justify-content:center"><button class="primary" id="onShare">Share invite link</button></div>
+  </div>
+  <p class="note" id="onNote"></p>
+  <div class="btns"><button id="onCancel">Cancel</button></div>
+</div></div>
+
 <script src="engine.js"></script>
 <script>
 (function () {
@@ -168,6 +199,7 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
   var sel = -1, targets = {}, flipped = false, autoFlip = false, endShown = false;
 
   function save() {
+    if (NET) return;
     try { localStorage.setItem(KEY, JSON.stringify({ G: G, flipped: flipped, autoFlip: autoFlip })); } catch (e) {}
   }
   function load() {
@@ -214,6 +246,7 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     if (st.over) {
       txt = st.result === 'checkmate' ? (st.winner === 'w' ? 'White wins' : 'Black wins') : 'Draw';
     }
+    if (NET && !st.over) txt = (s.turn === NET.color ? 'Your move' : "Opponent's move") + ' (' + (white ? 'White' : 'Black') + ')';
     $('turnText').textContent = txt;
     $('chk').textContent = st.over ? (st.result === 'checkmate' ? 'Checkmate' : '') : (st.check ? 'Check' : '');
 
@@ -237,7 +270,8 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     var box = $('moves');
     box.innerHTML = mh || '<span class="empty">Moves will show up here.</span>';
     box.scrollTop = box.scrollHeight;
-    $('undo').disabled = G.stack.length === 0;
+    $('undo').disabled = G.stack.length === 0 || !!NET;
+    renderNet();
 
     if (st.over && !endShown) { endShown = true; showEnd(st); }
     if (!st.over) endShown = false;
@@ -267,7 +301,7 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     }
   }
 
-  function play(m) {
+  function play(m, remote) {
     var prev = G.state;
     var next = T.applyMove(prev, m);
     var text = T.moveToText(prev, m, next);
@@ -275,13 +309,15 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     G.log.push(text);
     G.state = next; G.last = { from: m.from, to: m.to };
     select(-1);
-    if (autoFlip) flipped = next.turn === 'b';
+    if (autoFlip && !NET) flipped = next.turn === 'b';
+    if (NET) { NET.note = ''; if (!remote) send({ t: 'move', from: m.from, to: m.to, promo: m.promo || null, ply: prev.ply }); }
     save(); render();
   }
 
   function onSquare(sq) {
     var s = G.state;
     if (T.status(s).over) return;
+    if (NET && (NET.status !== 'connected' || s.turn !== NET.color)) return;
     if (sel >= 0 && targets[sq]) {
       var ms = targets[sq];
       if (ms.length > 1 || ms[0].promo) return askPromo(ms);
@@ -324,6 +360,7 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
     save(); render();
   };
   function newGame() {
+    if (NET) return requestNewOnline();
     if (G.log.length && !T.status(G.state).over && !confirm('Start a new game? The current game will be lost.')) return;
     G = { state: T.newGame(), stack: [], log: [], last: null };
     select(-1); endShown = false;
@@ -338,12 +375,186 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
   $('rulesClose').onclick = function () { $('rulesOv').classList.remove('show'); };
   $('promoOv').addEventListener('click', function (e) { if (e.target === this) { this.classList.remove('show'); } });
 
+  // ---------- Online play ----------
+  // Two phones talk directly over WebRTC (PeerJS). The public PeerJS broker only introduces them;
+  // moves never go through any server of ours.
+  var NET = null, backup = null, backupFlip = false;
+  var ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  function genCode() { var c = ''; for (var i = 0; i < 5; i++) c += ALPHA[Math.floor(Math.random() * ALPHA.length)]; return c; }
+  function peerCfg() {
+    var q = new URLSearchParams(location.search), o = {};
+    if (q.get('peerhost')) { o.host = q.get('peerhost'); o.port = +q.get('peerport') || 9000; o.path = '/'; o.secure = q.get('peersecure') === '1'; }
+    return o;
+  }
+  function loadPeerJS(ok, fail) {
+    if (window.Peer) return ok();
+    var sc = document.createElement('script');
+    sc.src = 'vendor/peerjs.min.js'; sc.onload = ok; sc.onerror = fail;
+    document.head.appendChild(sc);
+  }
+  function setNote(msg, err) { var n = $('onNote'); n.textContent = msg || ''; n.className = 'note' + (err ? ' err' : ''); }
+  function showOnline(view) { $('onMenu').hidden = view !== 'menu'; $('onWait').hidden = view !== 'wait'; }
+  function send(m) { try { if (NET && NET.conn && NET.conn.open) NET.conn.send(m); } catch (e) {} }
+
+  function beginSession(role, code) {
+    if (NET) endSession();
+    backup = G; backupFlip = flipped;
+    G = { state: T.newGame(), stack: [], log: [], last: null };
+    NET = { role: role, code: code, color: role === 'host' ? 'w' : 'b', status: 'waiting', peer: null, conn: null, everConnected: false, note: '' };
+    flipped = NET.color === 'b'; select(-1); endShown = false;
+    $('endOv').classList.remove('show');
+  }
+  function endSession() {
+    if (!NET) return;
+    try { if (NET.conn) NET.conn.close(); } catch (e) {}
+    try { if (NET.peer) NET.peer.destroy(); } catch (e) {}
+    NET = null;
+    if (backup) { G = backup; flipped = backupFlip; backup = null; }
+    select(-1); endShown = true; $('endOv').classList.remove('show');
+    render(); endShown = T.status(G.state).over;
+  }
+
+  function createGame() {
+    setNote('');
+    $('onCreate').disabled = true;
+    loadPeerJS(function () { beginSession('host', genCode()); openHostPeer(); },
+      function () { setNote('Could not load the online module. Check your connection.', true); $('onCreate').disabled = false; });
+  }
+  function openHostPeer() {
+    var peer = new Peer('tidechess-' + NET.code, peerCfg());
+    NET.peer = peer;
+    peer.on('open', function () {
+      $('onBig').textContent = NET.code; showOnline('wait');
+      setNote('Waiting for your friend to join...'); $('onCreate').disabled = false; render();
+    });
+    peer.on('connection', function (conn) { setupConn(conn); });
+    peer.on('disconnected', function () { try { peer.reconnect(); } catch (e) {} });
+    peer.on('error', function (e) {
+      if (e.type === 'unavailable-id') { NET.code = genCode(); try { peer.destroy(); } catch (x) {} openHostPeer(); }
+      else setNote('Online error: ' + e.type, true);
+    });
+  }
+  function joinGame(code) {
+    code = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 5) return setNote('Enter the 5-character code.', true);
+    setNote('Connecting to game ' + code + '...');
+    loadPeerJS(function () { beginSession('guest', code); openGuestPeer(); },
+      function () { setNote('Could not load the online module. Check your connection.', true); });
+  }
+  function openGuestPeer() {
+    var peer = new Peer(peerCfg());
+    NET.peer = peer;
+    peer.on('open', connectToHost);
+    peer.on('disconnected', function () { try { peer.reconnect(); } catch (e) {} });
+    peer.on('error', function (e) {
+      if (e.type === 'peer-unavailable') failJoin('No game found with that code. Check it with your friend.');
+      else setNote('Online error: ' + e.type, true);
+    });
+  }
+  function connectToHost() {
+    if (!NET) return;
+    var conn = NET.peer.connect('tidechess-' + NET.code, { reliable: true });
+    setupConn(conn);
+    setTimeout(function () {
+      if (NET && NET.conn !== conn) failJoin("Couldn't connect. Try again, or switch both phones to the same Wi-Fi.");
+    }, 15000);
+  }
+  function failJoin(msg) {
+    if (NET && NET.everConnected) { NET.status = 'lost'; render(); return; }
+    endSession(); showOnline('menu'); $('onlineOv').classList.add('show'); setNote(msg, true);
+  }
+  function setupConn(conn) {
+    if (!NET) { try { conn.close(); } catch (e) {} return; }
+    conn.on('open', function () {
+      if (!NET) return;
+      if (NET.conn && NET.conn !== conn) { var old = NET.conn; NET.conn = conn; try { old.close(); } catch (e) {} }
+      NET.conn = conn; NET.status = 'connected'; NET.everConnected = true;
+      $('onlineOv').classList.remove('show');
+      if (NET.role === 'host') send({ t: 'sync', G: G }); else send({ t: 'hi' });
+      render();
+    });
+    conn.on('data', function (d) { if (NET && NET.conn === conn) onNet(d); });
+    var lost = function () { if (NET && NET.conn === conn) { NET.status = 'lost'; render(); } };
+    conn.on('close', lost); conn.on('error', lost);
+  }
+  function onNet(d) {
+    if (!d || !d.t) return;
+    if (d.t === 'sync' && NET.role === 'guest') {
+      if (d.G && d.G.state && d.G.state.board && d.G.state.board.length === 64) {
+        G = d.G; NET.note = ''; select(-1); $('endOv').classList.remove('show'); endShown = false; render();
+      }
+    } else if (d.t === 'hi' || d.t === 'resync') {
+      if (NET.role === 'host') send({ t: 'sync', G: G });
+    } else if (d.t === 'move') {
+      var s = G.state, m = null;
+      if (d.ply === s.ply) {
+        m = T.legalMoves(s).filter(function (x) { return x.from === d.from && x.to === d.to && (x.promo || null) === (d.promo || null); })[0];
+      }
+      if (m) play(m, true);
+      else send(NET.role === 'host' ? { t: 'sync', G: G } : { t: 'resync' });
+    } else if (d.t === 'new') {
+      if (confirm('Your opponent wants to start a new game. Accept?')) {
+        if (NET.role === 'host') resetOnline(); else send({ t: 'newok' });
+      } else send({ t: 'newno' });
+    } else if (d.t === 'newok' && NET.role === 'host') {
+      resetOnline();
+    } else if (d.t === 'newno') {
+      NET.note = 'New game declined'; render();
+    }
+  }
+  function resetOnline() {
+    G = { state: T.newGame(), stack: [], log: [], last: null };
+    select(-1); endShown = false; NET.note = '';
+    $('endOv').classList.remove('show');
+    send({ t: 'sync', G: G }); render();
+  }
+  function requestNewOnline() {
+    if (!NET || NET.status !== 'connected') return;
+    send({ t: 'new' }); NET.note = 'Asked for a new game'; render();
+  }
+  function inviteLink() { return location.origin + location.pathname + '?join=' + NET.code; }
+  function shareInvite() {
+    if (!NET) return;
+    var url = inviteLink();
+    if (navigator.share) navigator.share({ title: 'Tide Chess', text: 'Join my Tide Chess game', url: url }).catch(function () {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { setNote('Invite link copied.'); }, function () { prompt('Copy this link', url); });
+    else prompt('Copy this link', url);
+  }
+  function renderNet() {
+    var el = $('netline');
+    if (!NET) { el.hidden = true; return; }
+    el.hidden = false;
+    var who = NET.color === 'w' ? 'White' : 'Black';
+    var stt = NET.status === 'connected' ? 'Connected' : NET.status === 'lost' ? 'Disconnected'
+      : (NET.role === 'host' ? 'Waiting for your friend' : 'Connecting...');
+    el.innerHTML = '<span>Online &middot; you are ' + who + ' &middot; code <b>' + NET.code + '</b> &middot; ' + stt +
+      (NET.note ? ' &middot; ' + NET.note : '') + '</span><span class="nb"></span>';
+    var nb = el.querySelector('.nb');
+    function btn(label, fn) { var b = document.createElement('button'); b.textContent = label; b.onclick = fn; nb.appendChild(b); }
+    if (NET.role === 'host' && NET.status !== 'connected') btn('Invite', function () { shareInvite(); });
+    if (NET.role === 'guest' && NET.status === 'lost') btn('Rejoin', function () { connectToHost(); });
+    btn('Leave', function () { if (confirm('Leave the online game?')) endSession(); });
+  }
+  $('online').onclick = function () {
+    if (NET) { $('onlineOv').classList.add('show'); showOnline(NET.role === 'host' && NET.status !== 'connected' ? 'wait' : 'menu'); return; }
+    showOnline('menu'); setNote(''); $('onlineOv').classList.add('show');
+  };
+  $('onCreate').onclick = createGame;
+  $('onJoin').onclick = function () { joinGame($('onCode').value); };
+  $('onShare').onclick = shareInvite;
+  $('onCancel').onclick = function () {
+    $('onlineOv').classList.remove('show');
+    if (NET && NET.status !== 'connected' && !NET.everConnected) endSession();
+  };
+
   load();
   $('autoflip').checked = autoFlip;
   var firstTime = false;
   try { firstTime = !localStorage.getItem('tidechess.seenRules'); localStorage.setItem('tidechess.seenRules', '1'); } catch (e) {}
   render();
-  if (firstTime && !G.log.length) $('rulesOv').classList.add('show');
+  var joinParam = new URLSearchParams(location.search).get('join');
+  if (joinParam) { showOnline('menu'); $('onCode').value = joinParam.toUpperCase(); $('onlineOv').classList.add('show'); joinGame(joinParam); }
+  else if (firstTime && !G.log.length) $('rulesOv').classList.add('show');
 
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
