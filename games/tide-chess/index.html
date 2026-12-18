@@ -381,8 +381,17 @@ label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute);
   var NET = null, backup = null, backupFlip = false;
   var ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   function genCode() { var c = ''; for (var i = 0; i < 5; i++) c += ALPHA[Math.floor(Math.random() * ALPHA.length)]; return c; }
+  // TURN relay (Metered free tier) so the game still connects when a direct phone-to-phone link is blocked.
+  var ICE = [
+    { urls: 'stun:stun.relay.metered.ca:80' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'turn:global.relay.metered.ca:80', username: '585397aebc37380f184a27db', credential: 'HN1eUtj+ESVRO/Ua' },
+    { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: '585397aebc37380f184a27db', credential: 'HN1eUtj+ESVRO/Ua' },
+    { urls: 'turn:global.relay.metered.ca:443', username: '585397aebc37380f184a27db', credential: 'HN1eUtj+ESVRO/Ua' },
+    { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '585397aebc37380f184a27db', credential: 'HN1eUtj+ESVRO/Ua' }
+  ];
   function peerCfg() {
-    var q = new URLSearchParams(location.search), o = {};
+    var q = new URLSearchParams(location.search), o = { config: { iceServers: ICE } };
     if (q.get('peerhost')) { o.host = q.get('peerhost'); o.port = +q.get('peerport') || 9000; o.path = '/'; o.secure = q.get('peersecure') === '1'; }
     return o;
   }
