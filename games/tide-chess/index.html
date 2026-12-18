@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1319">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tide Chess">
+<title>Tide Chess | Open Current</title>
+<style>
+:root {
+  --bg: #0e1319; --panel: #161d26; --line: #27323f; --text: #e6ebf0; --mute: #8996a6;
+  --amber: #e0a23a; --tide: #2fb5c9; --size: min(calc(100vw - 20px), 600px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { padding: max(10px, env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom)); }
+.wrap { width: var(--size); margin: 0 auto; }
+header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+h1 { font-size: 20px; margin: 0; letter-spacing: .04em; }
+h1 span { color: var(--tide); }
+header a { color: var(--mute); font-size: 13px; text-decoration: none; }
+
+.status { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.turn { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #0007; }
+.dot.w { background: #f3eee0; } .dot.b { background: #1b222b; border-color: #ffffff55; }
+.chk { color: #ff7b6b; font-weight: 700; }
+
+.tidebar { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.tidebar .row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.tidebar .name { font-weight: 700; letter-spacing: .08em; }
+.tidebar .name.low { color: #9fb4c6; } .tidebar .name.high { color: var(--tide); }
+.tidebar .count { color: var(--mute); }
+.pips { display: flex; gap: 4px; margin-top: 6px; }
+.pip { flex: 1; height: 6px; border-radius: 3px; background: #26313d; }
+.pip.on.low { background: #8fa6bb; } .pip.on.high { background: var(--tide); }
+.hint-line { font-size: 12px; color: var(--mute); margin-top: 5px; min-height: 16px; }
+.hint-line.warn { color: var(--amber); }
+
+.board { width: var(--size); height: var(--size); display: grid; grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr); position: relative; border: 2px solid #34424f; border-radius: 6px;
+  overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: manipulation; font-size: calc(var(--size) / 8 * .8); }
+.sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.sq.light { background: #c7d1da; } .sq.dark { background: #60768a; }
+.sq.tide::before { content: ""; position: absolute; inset: 0; background: rgba(47,181,201,.16); transition: background .6s; }
+.board.high .sq.tide::before { background: rgba(20,150,175,.5); }
+.sq.last { box-shadow: inset 0 0 0 100px rgba(224,162,58,.28); }
+.sq.sel { box-shadow: inset 0 0 0 100px rgba(224,162,58,.5); }
+.sq.check { background: radial-gradient(circle, #ff4d3a 0%, #ff4d3a55 60%, transparent 75%), inherit; }
+.sq.hint::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(14,19,25,.45); }
+.sq.cap::after { content: ""; position: absolute; inset: 6%; border-radius: 50%; border: calc(var(--size) / 100) solid rgba(14,19,25,.5); }
+.coord { position: absolute; font-size: calc(var(--size) / 50 + 5px); font-weight: 700; opacity: .6; pointer-events: none; z-index: 2; }
+.coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
+.sq.light .coord { color: #44586a; } .sq.dark .coord { color: #d3dde6; }
+
+.piece { position: relative; z-index: 3; line-height: 1; pointer-events: none;
+  font-family: "Apple Symbols", "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols 2", serif; }
+.piece.w { color: #f7f2e5; -webkit-text-stroke: calc(var(--size) / 450) #18202a; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.piece.b { color: #1a2028; -webkit-text-stroke: calc(var(--size) / 600) #05080b; text-shadow: 0 0 2px rgba(255,255,255,.35); }
+.sq.sub .piece { filter: drop-shadow(0 0 5px rgba(90,235,255,.95)); }
+.sq.sub::after { content: ""; position: absolute; inset: 9%; border-radius: 50%; border: 2px solid rgba(140,240,255,.85);
+  animation: bob 2.2s ease-in-out infinite; z-index: 4; pointer-events: none; }
+@keyframes bob { 0%,100% { transform: scale(.94); opacity: .6; } 50% { transform: scale(1.02); opacity: 1; } }
+
+.waves { position: absolute; left: 0; right: 0; top: 37.5%; height: 25%; pointer-events: none; z-index: 5;
+  opacity: 0; transition: opacity .8s; overflow: hidden; }
+.board.high .waves { opacity: 1; }
+.waves i { position: absolute; inset: 0; background-repeat: repeat;
+  background-size: calc(var(--size) / 6) calc(var(--size) / 28);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='16' viewBox='0 0 80 16'%3E%3Cpath d='M0 8 Q10 1 20 8 T40 8 T60 8 T80 8' fill='none' stroke='white' stroke-opacity='.38' stroke-width='1.6'/%3E%3C/svg%3E");
+  animation: drift 7s linear infinite; }
+.waves i:nth-child(2) { opacity: .6; animation-duration: 11s; animation-direction: reverse; background-position-y: 6px; }
+@keyframes drift { to { background-position-x: calc(var(--size) / 6); } }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 9px 13px; font: inherit; font-weight: 600; cursor: pointer; }
+button:active { background: #1f2a36; }
+button.primary { background: var(--amber); color: #1b1305; border-color: var(--amber); }
+button[disabled] { opacity: .4; }
+label.toggle { display: flex; align-items: center; gap: 6px; color: var(--mute); font-size: 13px; padding: 0 4px; }
+
+.moves { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+  max-height: 150px; overflow-y: auto; font: 13px/1.6 ui-monospace, Menlo, monospace; color: #c4cfda; }
+.moves .empty { color: var(--mute); font-family: inherit; }
+.moves span.n { color: var(--mute); display: inline-block; width: 2.4em; }
+.moves span.m { display: inline-block; min-width: 7em; }
+
+.overlay { position: fixed; inset: 0; background: rgba(5,8,12,.72); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.overlay.show { display: flex; }
+.card { background: var(--panel); border: 1px solid #34424f; border-radius: 12px; padding: 18px; max-width: 460px; width: 100%; max-height: 86vh; overflow-y: auto; }
+.card h2 { margin: 0 0 8px; font-size: 18px; }
+.card p, .card li { color: #c4cfda; margin: 6px 0; }
+.card ul { padding-left: 20px; margin: 6px 0; }
+.card .btns { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.promo { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.promo button { font-size: 40px; line-height: 1; padding: 6px 14px; font-family: "Apple Symbols","Segoe UI Symbol","DejaVu Sans",serif; }
+.promo button.w { color: #f7f2e5; } .promo button.b { color: #8fa0b2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>TIDE <span>CHESS</span></h1>
+    <a href="../">All games</a>
+  </header>
+
+  <div class="status">
+    <div class="turn"><span class="dot w" id="dot"></span><span id="turnText">White to move</span></div>
+    <div class="chk" id="chk"></div>
+  </div>
+
+  <div class="tidebar">
+    <div class="row"><span class="name low" id="tideName">LOW TIDE</span><span class="count" id="tideCount"></span></div>
+    <div class="pips" id="pips"><div class="pip"></div><div class="pip"></div><div class="pip"></div><div class="pip"></div></div>
+    <div class="hint-line" id="tideHint"></div>
+  </div>
+
+  <div class="board" id="board" aria-label="Chess board"></div>
+
+  <div class="controls">
+    <button id="undo">Undo</button>
+    <button id="flip">Flip</button>
+    <button id="rules">Rules</button>
+    <button id="newgame">New game</button>
+    <label class="toggle"><input type="checkbox" id="autoflip"> Auto-flip</label>
+  </div>
+
+  <div class="moves" id="moves"></div>
+</div>
+
+<div class="overlay" id="promoOv"><div class="card"><h2>Promote to</h2><div class="promo" id="promoBtns"></div></div></div>
+
+<div class="overlay" id="endOv"><div class="card">
+  <h2 id="endTitle"></h2><p id="endText"></p>
+  <div class="btns"><button class="primary" id="endNew">New game</button><button id="endClose">Look at the board</button></div>
+</div></div>
+
+<div class="overlay" id="rulesOv"><div class="card">
+  <h2>How Tide Chess works</h2>
+  <p>It is normal chess with one twist: a tide that rises and falls.</p>
+  <ul>
+    <li><b>The tide changes every 4 turns.</b> The game starts at low tide, so the first 4 turns (2 moves each) are plain chess. Then 4 turns of high tide, then 4 of low, and so on.</li>
+    <li><b>The tide zone is the two middle ranks (4 and 5)</b>, the blue squares.</li>
+    <li><b>At high tide, a piece standing in the tide zone is submerged.</b> It cannot capture and it cannot be captured. It can still move onto empty squares, and it still blocks other pieces.</li>
+    <li>A king in the tide zone at high tide cannot be put in check.</li>
+    <li>Check and checkmate are judged for your opponent's next turn, using the tide as it will be then. A check from a piece that is about to be submerged is not a check.</li>
+    <li>En passant only works at low tide. Castling, promotion and the 50-move rule are normal.</li>
+    <li>The tide counter tells you how many turns remain. When it says 1, the tide changes right after your move.</li>
+  </ul>
+  <div class="btns"><button class="primary" id="rulesClose">Got it</button></div>
+</div></div>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  var T = window.TideChess;
+  var GLYPH = { K: '\u265A', Q: '\u265B', R: '\u265C', B: '\u265D', N: '\u265E', P: '\u265F' };
+  var VS = '\uFE0E';
+  var KEY = 'tidechess.v1';
+  var $ = function (id) { return document.getElementById(id); };
+
+  var G = { state: T.newGame(), stack: [], log: [], last: null };
+  var sel = -1, targets = {}, flipped = false, autoFlip = false, endShown = false;
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ G: G, flipped: flipped, autoFlip: autoFlip })); } catch (e) {}
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      if (d && d.G && d.G.state && d.G.state.board && d.G.state.board.length === 64) {
+        G = d.G; flipped = !!d.flipped; autoFlip = !!d.autoFlip;
+      }
+    } catch (e) {}
+  }
+
+  function render() {
+    var st = T.status(G.state), s = G.state;
+    var high = T.tideHigh(s.ply, s.tide);
+    var board = $('board');
+    board.className = 'board' + (high ? ' high' : '');
+    var html = '';
+    for (var i = 0; i < 64; i++) {
+      var vr = i >> 3, vc = i & 7;
+      var r = flipped ? 7 - vr : vr, c = flipped ? 7 - vc : vc;
+      var sq = r * 8 + c, p = s.board[sq];
+      var cls = ['sq', (r + c) % 2 ? 'dark' : 'light'];
+      if (r === 3 || r === 4) cls.push('tide');
+      if (sq === sel) cls.push('sel');
+      if (G.last && (sq === G.last.from || sq === G.last.to)) cls.push('last');
+      if (targets[sq]) cls.push(p || targets[sq][0].ep ? 'cap' : 'hint');
+      if (st.check && p === s.turn + 'K') cls.push('check');
+      if (p && high && (r === 3 || r === 4)) cls.push('sub');
+      html += '<div class="' + cls.join(' ') + '" data-sq="' + sq + '">';
+      if (vc === 0) html += '<span class="coord r">' + (8 - r) + '</span>';
+      if (vr === 7) html += '<span class="coord f">' + 'abcdefgh'[c] + '</span>';
+      if (p) html += '<span class="piece ' + p[0] + '">' + GLYPH[p[1]] + VS + '</span>';
+      html += '</div>';
+    }
+    html += '<div class="waves"><i></i><i></i></div>';
+    board.innerHTML = html;
+
+    // status
+    var white = s.turn === 'w';
+    $('dot').className = 'dot ' + s.turn;
+    var txt = white ? 'White to move' : 'Black to move';
+    if (st.over) {
+      txt = st.result === 'checkmate' ? (st.winner === 'w' ? 'White wins' : 'Black wins') : 'Draw';
+    }
+    $('turnText').textContent = txt;
+    $('chk').textContent = st.over ? (st.result === 'checkmate' ? 'Checkmate' : '') : (st.check ? 'Check' : '');
+
+    // tide bar
+    var into = s.ply % 4, left = 4 - into;
+    $('tideName').textContent = high ? 'HIGH TIDE' : 'LOW TIDE';
+    $('tideName').className = 'name ' + (high ? 'high' : 'low');
+    $('tideCount').textContent = left === 1 ? 'Changes after this move' : left + ' turns until ' + (high ? 'low' : 'high') + ' tide';
+    var pips = $('pips').children;
+    for (var k = 0; k < 4; k++) pips[k].className = 'pip' + (k <= into ? ' on ' + (high ? 'high' : 'low') : '');
+    var hint = $('tideHint');
+    if (high) hint.textContent = 'Pieces on the blue squares are submerged: they cannot capture or be captured.';
+    else hint.textContent = left === 1 ? 'Last turn of low tide. Pieces on the blue squares will be submerged next.' : 'Everything is vulnerable. The tide rises in ' + left + ' turns.';
+    hint.className = 'hint-line' + (!high && left === 1 ? ' warn' : '');
+
+    // moves
+    var m = G.log, mh = '';
+    for (var j = 0; j < m.length; j += 2) {
+      mh += '<div><span class="n">' + (j / 2 + 1) + '.</span><span class="m">' + m[j] + '</span><span class="m">' + (m[j + 1] || '') + '</span></div>';
+    }
+    var box = $('moves');
+    box.innerHTML = mh || '<span class="empty">Moves will show up here.</span>';
+    box.scrollTop = box.scrollHeight;
+    $('undo').disabled = G.stack.length === 0;
+
+    if (st.over && !endShown) { endShown = true; showEnd(st); }
+    if (!st.over) endShown = false;
+  }
+
+  function showEnd(st) {
+    var title, text;
+    if (st.result === 'checkmate') {
+      title = (st.winner === 'w' ? 'White' : 'Black') + ' wins';
+      text = 'Checkmate on move ' + G.state.fullmove + '.';
+    } else {
+      title = 'Draw';
+      text = { stalemate: 'Stalemate: the player to move has no legal move and is not in check.',
+        fifty: 'Fifty moves without a capture or pawn move.',
+        material: 'Not enough material left to checkmate.' }[st.result];
+    }
+    $('endTitle').textContent = title; $('endText').textContent = text;
+    $('endOv').classList.add('show');
+  }
+
+  function select(sq) {
+    sel = sq; targets = {};
+    if (sq >= 0) {
+      T.legalMoves(G.state).forEach(function (m) {
+        if (m.from === sq) (targets[m.to] = targets[m.to] || []).push(m);
+      });
+    }
+  }
+
+  function play(m) {
+    var prev = G.state;
+    var next = T.applyMove(prev, m);
+    var text = T.moveToText(prev, m, next);
+    G.stack.push({ state: prev, last: G.last, text: text });
+    G.log.push(text);
+    G.state = next; G.last = { from: m.from, to: m.to };
+    select(-1);
+    if (autoFlip) flipped = next.turn === 'b';
+    save(); render();
+  }
+
+  function onSquare(sq) {
+    var s = G.state;
+    if (T.status(s).over) return;
+    if (sel >= 0 && targets[sq]) {
+      var ms = targets[sq];
+      if (ms.length > 1 || ms[0].promo) return askPromo(ms);
+      return play(ms[0]);
+    }
+    var p = s.board[sq];
+    if (p && p[0] === s.turn && sq !== sel) { select(sq); render(); }
+    else { select(-1); render(); }
+  }
+
+  function askPromo(ms) {
+    var box = $('promoBtns'); box.innerHTML = '';
+    ms.forEach(function (m) {
+      var b = document.createElement('button');
+      b.className = G.state.turn;
+      b.textContent = GLYPH[m.promo] + VS;
+      b.setAttribute('aria-label', 'Promote to ' + m.promo);
+      b.onclick = function () { $('promoOv').classList.remove('show'); play(m); };
+      box.appendChild(b);
+    });
+    $('promoOv').classList.add('show');
+  }
+
+  $('board').addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('.sq') : null;
+    if (el) onSquare(+el.getAttribute('data-sq'));
+  });
+  $('undo').onclick = function () {
+    var top = G.stack.pop();
+    if (!top) return;
+    G.state = top.state; G.last = top.last; G.log.pop(); select(-1);
+    if (autoFlip) flipped = G.state.turn === 'b';
+    $('endOv').classList.remove('show'); endShown = false;
+    save(); render();
+  };
+  $('flip').onclick = function () { flipped = !flipped; save(); render(); };
+  $('autoflip').onchange = function () {
+    autoFlip = this.checked;
+    if (autoFlip) flipped = G.state.turn === 'b';
+    save(); render();
+  };
+  function newGame() {
+    if (G.log.length && !T.status(G.state).over && !confirm('Start a new game? The current game will be lost.')) return;
+    G = { state: T.newGame(), stack: [], log: [], last: null };
+    select(-1); endShown = false;
+    $('endOv').classList.remove('show');
+    if (autoFlip) flipped = false;
+    save(); render();
+  }
+  $('newgame').onclick = newGame;
+  $('endNew').onclick = newGame;
+  $('endClose').onclick = function () { $('endOv').classList.remove('show'); };
+  $('rules').onclick = function () { $('rulesOv').classList.add('show'); };
+  $('rulesClose').onclick = function () { $('rulesOv').classList.remove('show'); };
+  $('promoOv').addEventListener('click', function (e) { if (e.target === this) { this.classList.remove('show'); } });
+
+  load();
+  $('autoflip').checked = autoFlip;
+  var firstTime = false;
+  try { firstTime = !localStorage.getItem('tidechess.seenRules'); localStorage.setItem('tidechess.seenRules', '1'); } catch (e) {}
+  render();
+  if (firstTime && !G.log.length) $('rulesOv').classList.add('show');
+
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
