@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1319">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fortress Chess">
+<title>Fortress Chess | Open Current</title>
+<link rel="stylesheet" href="../shared/style.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+window.GAME = {
+  variant: 'fortress', key: 'fortresschess', titleA: 'FORTRESS', titleB: 'CHESS',
+  rules: '<p>Normal chess, but each player builds a secret fortress first.</p><ul><li><b>Setup:</b> before the game, each player secretly places 3 walls on empty squares of their own half (White on ranks 3 and 4, Black on ranks 5 and 6). You place yours without seeing your opponent\'s. When both are done, all walls are revealed and the game starts.</li><li><b>Walls block everything except knights.</b> Rooks, bishops, queens, the king and pawns cannot move through or onto a wall. Knights jump over walls, but cannot land on one.</li><li>Walls cannot be captured or moved, and they block attacks too: a rook behind a wall does not give check.</li><li>A pawn cannot step onto a wall, and cannot double-step if a wall is on either square.</li><li>Everything else is normal chess: castling, en passant, promotion, checkmate.</li></ul>'
+};
+</script>
+<script src="../shared/engine.js"></script>
+<script src="../shared/ai.js"></script>
+<script src="../shared/app.js"></script>
+</body>
+</html>

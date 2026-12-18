@@ -1,5 +1,12 @@
-/* Tide Chess engine: standard chess plus a shifting tide.
+/* Open Current chess-variant engine. One rules module for three games:
+ *   tide     - standard chess plus a shifting tide (details below)
+ *   fortress - each side secretly places 3 walls on its own half; walls block everything but knights
+ *   relay    - captured pieces return to the capturer one step weaker and can be dropped on the home ranks
  *
+ * Walls are stored on the board as the pseudo-piece 'xW' (color 'x'): they block sliders, pawns, kings and
+ * knight landings, and are never capturable.
+ *
+ * Tide rules:
  * Board: 64-element array, index = row * 8 + col, row 0 is rank 8 (top), col 0 is file a.
  * Pieces are two-character strings: color ('w' | 'b') + type ('K','Q','R','B','N','P').
  *
@@ -20,6 +27,25 @@
   var ROOKD = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   var BISHD = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
   var CORNERS = { 56: 'wQ', 63: 'wK', 0: 'bQ', 7: 'bK' };
+  var DEMOTE = { Q: 'R', R: 'B', B: 'N', N: 'P' };
+  var VALUE = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 0 };
+  var WALL_ROWS = { w: [4, 5], b: [2, 3] };   // ranks 4,3 for White; ranks 6,5 for Black
+  var WALLS_PER_SIDE = 3;
+
+  function wallSquares(color) {
+    var out = [];
+    WALL_ROWS[color].forEach(function (r) { for (var c = 0; c < 8; c++) out.push(r * 8 + c); });
+    return out;
+  }
+  function validWalls(color, walls) {
+    if (!Array.isArray(walls) || walls.length !== WALLS_PER_SIDE) return false;
+    var ok = wallSquares(color), seen = {};
+    for (var i = 0; i < walls.length; i++) {
+      if (ok.indexOf(walls[i]) < 0 || seen[walls[i]]) return false;
+      seen[walls[i]] = true;
+    }
+    return true;
+  }
 
   function sqName(sq) { return FILES[sq & 7] + (8 - (sq >> 3)); }
   function other(c) { return c === 'w' ? 'b' : 'w'; }
@@ -30,6 +56,7 @@
   }
 
   function newGame(opts) {
+    var variant = (opts && opts.variant) || 'tide';
     var b = new Array(64).fill(null);
     var back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
     for (var c = 0; c < 8; c++) {
@@ -38,11 +65,16 @@
       b[48 + c] = 'wP';
       b[56 + c] = 'w' + back[c];
     }
+    if (variant === 'fortress' && opts && opts.walls) {
+      for (var wi = 0; wi < opts.walls.length; wi++) b[opts.walls[wi]] = 'xW';
+    }
     return {
       board: b, turn: 'w',
       castling: { wK: true, wQ: true, bK: true, bQ: true },
       ep: -1, ply: 0, halfmove: 0, fullmove: 1,
-      tide: !(opts && opts.tide === false)
+      variant: variant,
+      tide: variant === 'tide' && !(opts && opts.tide === false),
+      reserve: { w: [], b: [] }
     };
   }
 
@@ -68,7 +100,9 @@
       castling: { wK: cs.indexOf('K') >= 0, wQ: cs.indexOf('Q') >= 0, bK: cs.indexOf('k') >= 0, bQ: cs.indexOf('q') >= 0 },
       ep: ep, ply: (opts && opts.ply) || 0,
       halfmove: +(parts[4] || 0), fullmove: +(parts[5] || 1),
-      tide: !(opts && opts.tide === false)
+      variant: (opts && opts.variant) || 'tide',
+      tide: ((opts && opts.variant) || 'tide') === 'tide' && !(opts && opts.tide === false),
+      reserve: { w: [], b: [] }
     };
   }
 
@@ -139,7 +173,7 @@
 
   function capOK(board, color, sub, high, to) {
     var q = board[to];
-    return !!q && q[0] !== color && !sub && !(high && onTideRow(to));
+    return !!q && q[0] !== 'x' && q[0] !== color && !sub && !(high && onTideRow(to));
   }
 
   function pushPawn(moves, from, to, piece, promo, capture) {
@@ -230,10 +264,26 @@
         }
       }
     }
+    if (state.variant === 'relay' && state.reserve && state.reserve[color].length) {
+      var seen = {}, res = state.reserve[color], homeRows = color === 'w' ? [6, 7] : [1, 0];
+      for (var ri = 0; ri < res.length; ri++) {
+        var dt = res[ri];
+        if (seen[dt]) continue;
+        seen[dt] = true;
+        var rows = dt === 'P' ? [color === 'w' ? 6 : 1] : homeRows;
+        for (var rj = 0; rj < rows.length; rj++) {
+          for (var cj = 0; cj < 8; cj++) {
+            var dto = rows[rj] * 8 + cj;
+            if (!board[dto]) moves.push({ from: -1, to: dto, piece: color + dt, capture: false, drop: dt });
+          }
+        }
+      }
+    }
     return moves;
   }
 
   function playBoard(board, m) {
+    if (m.drop) { var d = board.slice(); d[m.to] = m.piece; return d; }
     var b = board.slice(), p = b[m.from], color = p[0];
     b[m.from] = null;
     if (m.ep) b[(m.from >> 3) * 8 + (m.to & 7)] = null;
@@ -256,14 +306,29 @@
   }
 
   function applyMove(state, m) {
-    var p = state.board[m.from], color = p[0], t = p[1];
+    var p = m.drop ? m.piece : state.board[m.from], color = p[0], t = p[1];
+    var reserve = state.reserve || { w: [], b: [] };
+    if (state.variant === 'relay') {
+      if (m.drop) {
+        var arr = reserve[color].slice();
+        arr.splice(arr.indexOf(m.drop), 1);
+        reserve = { w: reserve.w, b: reserve.b }; reserve[color] = arr;
+      } else if (m.capture) {
+        var capSq = m.ep ? (m.from >> 3) * 8 + (m.to & 7) : m.to;
+        var weaker = DEMOTE[state.board[capSq][1]];
+        if (weaker) {
+          var arr2 = reserve[color].concat([weaker]);
+          reserve = { w: reserve.w, b: reserve.b }; reserve[color] = arr2;
+        }
+      }
+    }
     var ns = {
       board: playBoard(state.board, m), turn: other(color),
       castling: { wK: state.castling.wK, wQ: state.castling.wQ, bK: state.castling.bK, bQ: state.castling.bQ },
       ep: -1, ply: state.ply + 1,
       halfmove: (t === 'P' || m.capture) ? 0 : state.halfmove + 1,
       fullmove: state.fullmove + (color === 'b' ? 1 : 0),
-      tide: state.tide
+      variant: state.variant, tide: state.tide, reserve: reserve
     };
     if (t === 'K') { ns.castling[color + 'K'] = false; ns.castling[color + 'Q'] = false; }
     if (CORNERS[m.from]) ns.castling[CORNERS[m.from]] = false;
@@ -274,7 +339,7 @@
 
   function insufficient(board) {
     var rest = [];
-    for (var i = 0; i < 64; i++) if (board[i] && board[i][1] !== 'K') rest.push(board[i][1]);
+    for (var i = 0; i < 64; i++) if (board[i] && board[i][0] !== 'x' && board[i][1] !== 'K') rest.push(board[i][1]);
     if (rest.length === 0) return true;
     return rest.length === 1 && (rest[0] === 'B' || rest[0] === 'N');
   }
@@ -286,13 +351,15 @@
                  : { over: true, result: 'stalemate', winner: null, check: false };
     }
     if (state.halfmove >= 100) return { over: true, result: 'fifty', winner: null, check: chk };
-    if (insufficient(state.board)) return { over: true, result: 'material', winner: null, check: chk };
+    var held = state.variant === 'relay' && state.reserve && (state.reserve.w.length || state.reserve.b.length);
+    if (!held && insufficient(state.board)) return { over: true, result: 'material', winner: null, check: chk };
     return { over: false, check: chk, moves: moves.length };
   }
 
   function moveToText(state, m, next) {
     var txt;
-    if (m.castle) txt = m.castle === 'K' ? 'O-O' : 'O-O-O';
+    if (m.drop) txt = m.drop + '@' + sqName(m.to);
+    else if (m.castle) txt = m.castle === 'K' ? 'O-O' : 'O-O-O';
     else {
       var letter = m.piece[1] === 'P' ? '' : m.piece[1];
       txt = letter + sqName(m.from) + (m.capture ? 'x' : '-') + sqName(m.to) +
@@ -316,6 +383,8 @@
   return {
     newGame: newGame, fromFEN: fromFEN, legalMoves: legalMoves, applyMove: applyMove,
     status: status, inCheck: inCheck, moveToText: moveToText, perft: perft,
-    tideHigh: tideHigh, onTideRow: onTideRow, isSubmerged: isSubmerged, sqName: sqName, other: other
+    tideHigh: tideHigh, onTideRow: onTideRow, isSubmerged: isSubmerged, sqName: sqName, other: other,
+    wallSquares: wallSquares, validWalls: validWalls, WALLS_PER_SIDE: WALLS_PER_SIDE,
+    DEMOTE: DEMOTE, VALUE: VALUE
   };
 });

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1319">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Relay Chess">
+<title>Relay Chess | Open Current</title>
+<link rel="stylesheet" href="../shared/style.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+window.GAME = {
+  variant: 'relay', key: 'relaychess', titleA: 'RELAY', titleB: 'CHESS',
+  rules: '<p>Normal chess, but captured pieces do not stay dead.</p><ul><li><b>Recycling:</b> when you capture a piece, it joins your reserve one step weaker: queen becomes a rook, rook becomes a bishop, bishop becomes a knight, knight becomes a pawn. A captured pawn disappears for good.</li><li><b>Dropping:</b> on your turn, instead of moving, you may drop one piece from your reserve onto any empty square in your first two ranks. Pawns can only be dropped on your second rank.</li><li>A drop uses your whole turn. It can block a check, or give one.</li><li>Reserve pieces are off the board, so they cannot be captured. Tap a piece in your tray, then tap where it goes.</li><li>Everything else is normal chess: castling, en passant, promotion, checkmate.</li></ul>'
+};
+</script>
+<script src="../shared/engine.js"></script>
+<script src="../shared/ai.js"></script>
+<script src="../shared/app.js"></script>
+</body>
+</html>
